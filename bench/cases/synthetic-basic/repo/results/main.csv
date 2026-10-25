@@ -1,0 +1,3 @@
+model,top1
+baseline,71.4
+ours,95.318

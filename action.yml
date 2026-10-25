@@ -1,0 +1,140 @@
+name: "PaperAudit"
+description: "Audit whether the code in this repository still matches the paper."
+author: "PaperAudit contributors"
+
+branding:
+  icon: "check-square"
+  color: "blue"
+
+inputs:
+  paper:
+    description: "Path to the paper PDF inside the repository."
+    required: false
+    default: "paper/main.pdf"
+  repo:
+    description: "Repository to compare against. Defaults to the current repository."
+    required: false
+    default: "."
+  output:
+    description: "Where to write the HTML report."
+    required: false
+    default: "audit-report.html"
+  claims-out:
+    description: "Where to write the frozen claim set (JSON)."
+    required: false
+    default: ""
+  format:
+    description: "Comma-separated output formats: html, json, md."
+    required: false
+    default: "html"
+  fail-on:
+    description: >
+      Fail the job when the audit reaches this grade.
+      One of: none, contradicted, not_reproducible.
+    required: false
+    default: "none"
+  model:
+    description: "Model used for claim extraction and semantic matching."
+    required: false
+    default: ""
+  llm-base-url:
+    description: "Base URL of the OpenAI-compatible endpoint."
+    required: false
+    default: ""
+  llm-api-key:
+    description: "API key for the endpoint."
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install PaperAudit
+      shell: bash
+      run: python -m pip install --upgrade pip && pip install paperaudit
+
+    - name: Resolve the paper
+      id: paper
+      shell: bash
+      env:
+        PAPER: ${{ inputs.paper }}
+      run: |
+        if [ -f "$PAPER" ]; then
+          echo "path=$PAPER" >> "$GITHUB_OUTPUT"
+        else
+          echo "Paper not found at '$PAPER'." >&2
+          echo "Set the 'paper' input to the PDF inside this repository." >&2
+          exit 1
+        fi
+
+    - name: Run the audit
+      id: audit
+      shell: bash
+      env:
+        PAPER: ${{ steps.paper.outputs.path }}
+        REPO: ${{ inputs.repo }}
+        OUTPUT: ${{ inputs.output }}
+        CLAIMS_OUT: ${{ inputs.claims-out }}
+        FORMAT: ${{ inputs.format }}
+        MODEL: ${{ inputs.model }}
+        LLM_BASE_URL: ${{ inputs.llm-base-url }}
+        LLM_API_KEY: ${{ inputs.llm-api-key }}
+      run: |
+        set -o pipefail
+        args=(--paper "$PAPER" --repo "$REPO")
+        if [ -n "$FORMAT" ]; then
+          IFS=',' read -ra formats <<< "$FORMAT"
+          for f in "${formats[@]}"; do args+=(--format "$f"); done
+        fi
+        if [ -n "$CLAIMS_OUT" ]; then args+=(--claims-out "$CLAIMS_OUT"); fi
+        if [ -n "$MODEL" ]; then export PAPERAUDIT_LLM_MODEL="$MODEL"; fi
+        if [ -n "$LLM_BASE_URL" ]; then export PAPERAUDIT_LLM_BASE_URL="$LLM_BASE_URL"; fi
+        if [ -n "$LLM_API_KEY" ]; then export PAPERAUDIT_LLM_API_KEY="$LLM_API_KEY"; fi
+        paperaudit audit "${args[@]}" --out "$(dirname "$OUTPUT")" || exit_code=$?
+        exit ${exit_code:-0}
+
+    - name: Upload the report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: paperaudit-report
+        path: |
+          ${{ inputs.output }}
+          ${{ inputs.claims-out }}
+        if-no-files-found: warn
+
+    - name: Enforce the failure policy
+      shell: bash
+      env:
+        FAIL_ON: ${{ inputs.fail-on }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        if [ "$FAIL_ON" = "none" ] || [ -z "$FAIL_ON" ]; then
+          exit 0
+        fi
+        if [ ! -f "$OUTPUT" ]; then
+          echo "No report produced at '$OUTPUT'." >&2
+          exit 1
+        fi
+        grade=$(python - "$OUTPUT" <<'PY'
+        import re, sys
+        html = open(sys.argv[1], encoding="utf-8").read()
+        match = re.search(r'data-grade="([a-z_]+)"', html)
+        print(match.group(1) if match else "")
+        PY
+        )
+        echo "Audit grade: $grade"
+        case "$FAIL_ON" in
+          contradicted)
+            if grep -q 'data-status="contradicted"' "$OUTPUT"; then
+              echo "::error::At least one claim was contradicted by the code." >&2
+              exit 1
+            fi
+            ;;
+          not_reproducible)
+            if [ "$grade" = "not_reproducible" ]; then
+              echo "::error::The audit graded the public materials as not reproducible." >&2
+              exit 1
+            fi
+            ;;
+        esac

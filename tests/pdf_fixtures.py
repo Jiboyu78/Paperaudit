@@ -1,0 +1,159 @@
+"""Builders for the synthetic PDF documents used by the Stage 1 tests.
+
+The documents are generated locally with PyMuPDF — nothing is downloaded, so
+the test suite works without network access.  The helpers live in their own
+module so that they can be shared by ``conftest.py`` (which exposes them as
+pytest fixtures) and by the test modules themselves.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pymupdf
+
+__all__ = ["build_synthetic_paper_pdf"]
+
+
+def _write_text(
+    page: pymupdf.Page,
+    x: float,
+    y: float,
+    text: str,
+    *,
+    size: float = 10.0,
+    bold: bool = False,
+) -> None:
+    """Insert a piece of text into a PyMuPDF page."""
+    page.insert_text((x, y), text, fontsize=size, fontname="hebo" if bold else "helv")
+
+
+def _draw_table(
+    page: pymupdf.Page,
+    *,
+    x0: float,
+    y0: float,
+    x1: float,
+    rows: list[list[str]],
+    row_height: float = 20.0,
+    font_size: float = 9.0,
+) -> None:
+    """Draw a three-line (booktabs style) table with the given rows."""
+    lines = [y0, y0 + row_height, y0 + row_height * (len(rows) + 1)]
+    for y in lines:
+        page.draw_line(pymupdf.Point(x0, y), pymupdf.Point(x1, y), width=0.8)
+    column_x = [x0 + 4.0, x0 + (x1 - x0) / 2.0 + 4.0]
+    for row_index, row in enumerate(rows):
+        y = lines[0] + row_height * (row_index + 0.6)
+        for column_index, cell in enumerate(row):
+            _write_text(page, column_x[column_index], y, cell, size=font_size)
+
+
+def build_synthetic_paper_pdf(path: Path, *, two_column: bool = False) -> Path:
+    """Write a small synthetic research paper and return its path.
+
+    The document is generated locally with PyMuPDF — nothing is downloaded.
+    It contains a title, authors, an abstract, numbered section headings,
+    body paragraphs, a formula, a three-line table with a caption and a second
+    page with further sections.
+
+    Args:
+        path: where the PDF is written.
+        two_column: when ``True`` the body of the first page is laid out in
+            two columns (a full width title spans both of them).
+
+    Returns:
+        The path of the written PDF.
+    """
+    document = pymupdf.open()
+    page = document.new_page(width=595, height=842)
+
+    _write_text(
+        page,
+        72,
+        92,
+        "Deterministic Paper Parsing for Reproducibility Audits",
+        size=17,
+        bold=True,
+    )
+    _write_text(page, 72, 112, "Jane Auditor and John Verifier", size=10)
+
+    _write_text(page, 72, 142, "Abstract", size=12, bold=True)
+    _write_text(
+        page,
+        72,
+        162,
+        "We present a synthetic paper that exercises the deterministic PDF parser\n"
+        "used by PaperAudit. Every element of this document is generated locally.",
+    )
+
+    if two_column:
+        _write_text(page, 320, 200, "Right column alpha line.")
+        _write_text(page, 320, 240, "Right column beta line.")
+        _write_text(page, 320, 280, "Right column gamma line.")
+        _write_text(page, 72, 320, "Left column alpha line.")
+        _write_text(page, 72, 360, "Left column beta line.")
+        _write_text(page, 72, 400, "Left column gamma line.")
+    else:
+        _write_text(page, 72, 200, "1. Introduction", size=12, bold=True)
+        _write_text(
+            page,
+            72,
+            222,
+            "Reproducibility audits compare the claims of a paper with the code that\n"
+            "implements them. The parser turns a PDF into blocks, paragraphs, sections,\n"
+            "tables and formulas without any language model.",
+        )
+        _write_text(
+            page,
+            72,
+            266,
+            "The synthetic document is intentionally small. It exists so that the test\n"
+            "suite can verify the geometry of every stage deterministically.",
+        )
+        _write_text(page, 72, 306, "2. Method", size=12, bold=True)
+        _write_text(
+            page,
+            72,
+            328,
+            "The method clusters the horizontal centre of every text block to decide whether\n"
+            "a page uses one or two columns. The reading order follows the detected columns.",
+        )
+        _write_text(page, 72, 366, "E = mc^2", size=10)
+        _write_text(page, 72, 396, "Table 1: Accuracy of the synthetic parser.", size=9)
+        _draw_table(
+            page,
+            x0=72,
+            y0=408,
+            x1=300,
+            rows=[["Model", "Acc"], ["Ours", "95.3"]],
+        )
+
+    second = document.new_page(width=595, height=842)
+    _write_text(second, 72, 92, "3. Experiments", size=12, bold=True)
+    _write_text(
+        second,
+        72,
+        114,
+        "We measure the number of paragraphs, sections, tables and formulas that the parser\n"
+        "recovers from the synthetic document. All measurements are exact.",
+    )
+    _write_text(
+        second,
+        72,
+        152,
+        "The experiment is repeatable because the input document is generated by the test\n"
+        "suite itself and no network access is required.",
+    )
+    _write_text(second, 72, 196, "4. Conclusion", size=12, bold=True)
+    _write_text(
+        second,
+        72,
+        218,
+        "The parser recovers the structure of a synthetic paper deterministically. The same\n"
+        "input always yields the same parse, which is what makes the audit reproducible.",
+    )
+
+    document.save(str(path))
+    document.close()
+    return path

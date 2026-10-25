@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  quality:
+    name: Type check, lint, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Type check (mypy strict)
+        run: mypy
+
+      - name: Lint (ruff check)
+        run: ruff check src tests
+
+      - name: Lint (ruff format)
+        run: ruff format --check src tests
+
+      - name: Unit tests
+        run: pytest --cov=paperaudit --cov-report=xml --cov-report=term-missing
+
+      - name: Enforce coverage thresholds
+        run: |
+          pip install coverage
+          coverage report --fail-under=70
+
+  deterministic:
+    name: Deterministic stages run offline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Verify the code side needs no network
+        run: pytest tests/test_repo.py tests/test_compare.py tests/test_checks.py -q
+
+      - name: Verify the report never asserts misconduct
+        run: pytest tests/test_report.py -q
+
+  benchmark:
+    name: Benchmark regression
+    runs-on: ubuntu-latest
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run the benchmark suite
+        run: |
+          paperaudit bench --subset all --report bench-report.html
+          echo "Benchmark report written to bench-report.html" >> "$GITHUB_STEP_SUMMARY"

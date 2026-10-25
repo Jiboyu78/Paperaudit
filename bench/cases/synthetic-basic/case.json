@@ -1,0 +1,44 @@
+{
+  "id": "synthetic-basic",
+  "kind": "synthetic",
+  "generator": "paperaudit.bench.generate:write_paper_pdf",
+  "annotations": [
+    {
+      "claim_id": "C-001",
+      "text": "The batch size is 32.",
+      "kind": "parameter",
+      "quote": "We train all models with a batch size of 32.",
+      "expected_status": "verified",
+      "page": 0,
+      "section": "3 Method"
+    },
+    {
+      "claim_id": "C-002",
+      "text": "The learning rate is set to 3e-4.",
+      "kind": "parameter",
+      "quote": "The learning rate is set to 3e-4",
+      "expected_status": "verified",
+      "page": 0,
+      "section": "3 Method"
+    },
+    {
+      "claim_id": "C-003",
+      "text": "Images are resized to 224x224.",
+      "kind": "dataflow",
+      "quote": "Images are resized to 224x224 before the forward pass.",
+      "expected_status": "verified",
+      "page": 0,
+      "section": "3 Method"
+    },
+    {
+      "claim_id": "C-004",
+      "text": "The final model reaches 95.3% top-1 accuracy.",
+      "kind": "experiment",
+      "quote": "The final model reaches 95.3% top-1 accuracy.",
+      "expected_status": "verified",
+      "page": 0,
+      "section": "4 Experiments"
+    }
+  ],
+  "description": "A synthetic paper and repository whose claims are all implemented, used as a deterministic regression case."
+}

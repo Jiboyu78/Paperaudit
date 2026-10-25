@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="PaperAudit {{ meta.tool_version }}">
+<meta name="referrer" content="no-referrer">
+<title>{{ title }}</title>
+<style>
+{% include "report.css" %}
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">PA</span>
+      <div class="brand-text">
+        <h1 class="app-name">PaperAudit 审计报告 / Audit Report</h1>
+        <p class="paper-title">{{ paper_title if paper_title else "未提供论文标题 / no paper title" }}</p>
+      </div>
+    </div>
+    <div class="grade-badge {{ grade.tone }}">
+      <span class="grade-label">{{ grade.zh }}</span>
+      <span class="grade-label-en">{{ grade.en }}</span>
+    </div>
+  </div>
+  <dl class="meta-grid">
+    <div class="meta-item">
+      <dt>仓库 / Repository</dt>
+      <dd class="mono">{{ meta.repo_url if meta.repo_url else "—" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>提交 / Commit</dt>
+      <dd class="mono">{{ meta.repo_commit if meta.repo_commit else "—" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>声明签名 / Claims signature (sha256)</dt>
+      <dd class="mono hash">{{ claims_signature if claims_signature else "—" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>工具版本 / Tool version</dt>
+      <dd class="mono">{{ meta.tool_version }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>耗时 / Duration</dt>
+      <dd class="mono">{{ "%.2f"|format(meta.duration_seconds) }} s</dd>
+    </div>
+    <div class="meta-item">
+      <dt>LLM 可用性 / LLM availability</dt>
+      <dd class="mono">{{ "可用 / available" if llm_available else "不可用 / not available" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>论文 SHA-256</dt>
+      <dd class="mono hash">{{ meta.paper_sha256 if meta.paper_sha256 else "—" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>开始 / Started</dt>
+      <dd class="mono">{{ meta.started_at if meta.started_at else "—" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>结束 / Finished</dt>
+      <dd class="mono">{{ meta.finished_at if meta.finished_at else "—" }}</dd>
+    </div>
+  </dl>
+</header>
+
+<section class="disclaimer" role="note">
+  <h2>免责声明 / Disclaimer</h2>
+  <p>本报告仅描述公开材料（论文及其公开代码仓库）的状态，不对作者的行为或意图作出任何指控。标记为“未在公开材料中找到 / not found”的声明，表示在公开材料中未能定位到对应实现，并不表示论文的结论不成立。</p>
+  <p>This report describes only the state of the public materials (the paper and its public code repository). It makes no allegation about the authors. A claim marked “not found in the public materials” means that the corresponding implementation was not located in the public materials; it does not mean that the paper’s conclusions do not hold.</p>
+</section>
+
+<section class="grade-box {{ grade.tone }}">
+  <h2>判定结果 / Grade</h2>
+  <p class="grade-name">{{ grade.zh }} / {{ grade.en }}</p>
+  <p class="grade-reason">{{ grade.reason }}</p>
+</section>
+
+<section class="stats">
+  {% for stat in stats %}
+  <div class="stat {{ stat.tone }}">
+    <span class="stat-value">{{ stat.value }}</span>
+    <span class="stat-label">{{ stat.label }}</span>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="workspace">
+  <div class="pane pane-claims">
+    <div class="pane-head">
+      <h2>声明 / Claims <span class="pane-count">{{ total_claims }}</span></h2>
+      <input id="claim-filter" class="filter" type="search" autocomplete="off"
+             placeholder="过滤声明 / filter claims…" aria-label="过滤声明 / Filter claims">
+    </div>
+    <div id="claim-list" class="claim-list">
+      {% for group in groups %}
+      <section class="claim-group">
+        <h3 class="group-title">
+          <span class="group-name">{{ group.section }}</span>
+          <span class="count">{{ group.claims|length }}</span>
+        </h3>
+        {% for claim in group.claims %}
+        <button type="button" class="claim-item st-{{ claim.status }}" data-claim-id="{{ claim.id }}"
+                data-search="{{ claim.id }} {{ claim.kind }} {{ claim.text }} {{ claim.status }}">
+          <span class="claim-id mono">{{ claim.id }}</span>
+          <span class="claim-kind">{{ claim.kind }}</span>
+          <span class="claim-text">{{ claim.text }}</span>
+          <span class="claim-status">{{ claim.status_label_zh }}</span>
+        </button>
+        {% endfor %}
+      </section>
+      {% endfor %}
+      <p id="no-match" class="muted" hidden>没有匹配的声明。 / No claim matches the filter.</p>
+    </div>
+  </div>
+  <div class="pane pane-evidence">
+    <div class="pane-head">
+      <h2>证据 / Evidence</h2>
+      <span class="hint">点击证据行展开更多上下文 / click an evidence row to expand more context</span>
+    </div>
+    <div id="evidence-panel" class="evidence-panel">
+      <p class="muted">从左侧选择一条声明以查看其证据链。<br>Select a claim on the left to see its evidence chain.</p>
+    </div>
+  </div>
+</section>
+
+<section class="block">
+  <h2>反向扫描 / Reverse scan
+    <span class="sub">未被论文声明覆盖的重要代码单元 / important code units not covered by any claim</span>
+  </h2>
+  {% if undocumented %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>符号 / Symbol</th>
+        <th>位置 / Location</th>
+        <th>重要度 / Importance</th>
+        <th>说明 / Description</th>
+        <th>原因 / Reason</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in undocumented %}
+      <tr>
+        <td class="mono">{{ item.symbol if item.symbol else "—" }}</td>
+        <td class="mono">{{ item.location }}</td>
+        <td class="num">{{ item.importance }}</td>
+        <td>{{ item.description if item.description else "—" }}</td>
+        <td>{{ item.reason }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">没有发现未被声明覆盖的重要代码单元。 / No important code unit is left uncovered by the paper claims.</p>
+  {% endif %}
+</section>
+
+<section class="block">
+  <h2>数值溯源 / Numeric trace
+    <span class="sub">论文数值到仓库产物的追溯 / from the paper’s number to the repository artefact</span>
+  </h2>
+  {% if numeric %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>论文值 / Paper value</th>
+        <th>匹配值 / Matched value</th>
+        <th>来源 / Source</th>
+        <th>偏差 / Delta</th>
+        <th>容差 / Tolerance</th>
+        <th>尺度调整 / Scale-adjusted</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in numeric %}
+      <tr class="{{ 'row-found' if row.found else 'row-missing' }}">
+        <td class="mono">{{ row.paper_value }}</td>
+        <td class="mono">{{ row.value if row.value is not none else "—" }}</td>
+        <td class="mono">{{ row.source if row.source else "—" }}</td>
+        <td class="mono">{{ row.delta if row.delta is not none else "—" }}</td>
+        <td class="mono">{{ row.tolerance if row.tolerance is not none else "—" }}</td>
+        <td>{{ "是 / yes" if row.scale_adjusted else "否 / no" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">没有可溯源的数值。 / No numeric value could be traced.</p>
+  {% endif %}
+</section>
+
+<section class="block">
+  <h2>复现健康检查 / Reproducibility health check
+    <span class="sub">四个象限 / the four quadrants</span>
+  </h2>
+  <div class="quadrants">
+    {% for quadrant in quadrants %}
+    <div class="quadrant" data-quadrant="{{ quadrant.key }}">
+      <h3 class="quadrant-title">{{ quadrant.label }} <span class="en">{{ quadrant.label_en }}</span></h3>
+      {% if quadrant.findings %}
+      <ul class="findings">
+        {% for finding in quadrant.findings %}
+        <li class="finding sev-{{ finding.severity }}">
+          <div class="finding-head">
+            <span class="badge sev-{{ finding.severity }}">{{ finding.severity_label }} / {{ finding.severity }}</span>
+            <span class="badge status-{{ finding.status }}">{{ finding.status }}</span>
+          </div>
+          <p class="finding-title">{{ finding.title }}</p>
+          {% if finding.detail %}<p class="finding-detail">{{ finding.detail }}</p>{% endif %}
+          {% if finding.evidence %}<p class="finding-ev mono">{{ finding.evidence|join(", ") }}</p>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">该象限没有检查项。 / No check in this quadrant.</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="block" id="appendix">
+  <h2>附录 / Appendix
+    <span class="sub">冻结的声明、签名与调用记录 / frozen claims, signature and call log</span>
+  </h2>
+
+  <h3>冻结的声明清单 / Frozen claim list</h3>
+  <table class="table">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>类型 / Kind</th>
+        <th>页 / Page</th>
+        <th>章节 / Section</th>
+        <th>状态 / Status</th>
+        <th>置信度 / Confidence</th>
+        <th>原文 / Quote</th>
+        <th>证据位置 / Evidence</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for claim in appendix_claims %}
+      <tr>
+        <td class="mono">{{ claim.id }}</td>
+        <td>{{ claim.kind }}</td>
+        <td class="num">{{ claim.page }}</td>
+        <td>{{ claim.section }}</td>
+        <td><span class="chip st-{{ claim.status }}">{{ claim.status }}</span></td>
+        <td class="num">{{ claim.confidence if claim.confidence is not none else "—" }}</td>
+        <td class="quote">{{ claim.quote }}</td>
+        <td class="mono">{{ claim.evidence|join(", ") if claim.evidence else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>签名与溯源 / Signature and provenance</h3>
+  <dl class="meta-grid">
+    <div class="meta-item">
+      <dt>声明签名 / Claims signature (sha256)</dt>
+      <dd class="mono hash">{{ claims_signature if claims_signature else "—" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>论文 SHA-256</dt>
+      <dd class="mono hash">{{ meta.paper_sha256 if meta.paper_sha256 else "—" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>论文路径 / Paper path</dt>
+      <dd class="mono">{{ meta.paper_path if meta.paper_path else "—" }}</dd>
+    </div>
+    <div class="meta-item">
+      <dt>抽取器版本 / Extractor version</dt>
+      <dd class="mono">{{ meta.extractor_version if meta.extractor_version else "—" }}</dd>
+    </div>
+  </dl>
+  {% if meta.notes %}
+  <ul class="notes">
+    {% for note in meta.notes %}<li>{{ note }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+
+  <h3>LLM 调用日志 / LLM call log</h3>
+  {% if llm_calls %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>用途 / Purpose</th>
+        <th>模型 / Model</th>
+        <th>提示版本 / Prompt version</th>
+        <th>输入 SHA-256</th>
+        <th>输出 SHA-256</th>
+        <th>输入 tokens</th>
+        <th>输出 tokens</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for call in llm_calls %}
+      <tr>
+        <td>{{ call.purpose }}</td>
+        <td class="mono">{{ call.model }}</td>
+        <td class="mono">{{ call.prompt_version if call.prompt_version else "—" }}</td>
+        <td class="mono hash">{{ call.input_sha256 if call.input_sha256 else "—" }}</td>
+        <td class="mono hash">{{ call.output_sha256 if call.output_sha256 else "—" }}</td>
+        <td class="num">{{ call.prompt_tokens if call.prompt_tokens is not none else "—" }}</td>
+        <td class="num">{{ call.completion_tokens if call.completion_tokens is not none else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">本次运行没有记录 LLM 调用（LLM 不可用或未被使用）。 / No LLM call was recorded during this run (the LLM was unavailable or not used).</p>
+  {% endif %}
+</section>
+
+<footer class="foot">
+  <p>PaperAudit {{ meta.tool_version }} — 本报告描述公开材料的状态，不对作者作出任何指控。 / This report describes the state of the public materials and makes no allegation about the authors.</p>
+</footer>
+
+<script>
+window.__PAPERAUDIT__ = {{ payload|tojson }};
+</script>
+<script>
+{% include "report.js" %}
+</script>
+</body>
+</html>
