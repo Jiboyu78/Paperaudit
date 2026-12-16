@@ -410,14 +410,24 @@ def verify_freeze(claims_path: str, paper: str | None) -> None:
     default=None,
     help="Write an HTML benchmark report here.",
 )
-def bench(subset: str, report_path: str | None) -> None:
+@click.option("--offline", is_flag=True, help="Use only the local extractor and comparison rules.")
+@click.option(
+    "--cases",
+    type=click.Path(exists=True, file_okay=False),
+    help="Custom benchmark cases directory.",
+)
+def bench(subset: str, report_path: str | None, offline: bool, cases: str | None) -> None:
     """Evaluate the project against its benchmark set."""
     from paperaudit.bench.evaluate import run_benchmark
 
-    result = run_benchmark(subset=subset, report_path=report_path)
+    result = run_benchmark(subset=subset, report_path=report_path, root=cases, use_llm=not offline)
+    if not result.cases:
+        raise click.ClickException("No benchmark cases found for this subset")
     console.print(json.dumps(result.summary, indent=2, ensure_ascii=False))
     if report_path:
         console.print(f"[green]Benchmark report written to[/] {report_path}")
+    if any(not case.ran for case in result.cases):
+        raise click.ClickException("One or more benchmark cases failed")
 
 
 @main.command()

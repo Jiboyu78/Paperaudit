@@ -57,6 +57,9 @@ Repository = "https://github.com/Jiboyu78/Paperaudit"
 [tool.hatch.build.targets.wheel]
 packages = ["src/paperaudit"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"bench/cases" = "paperaudit/bench/cases"
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

@@ -102,7 +102,7 @@ The wheel ships the report templates; nothing is downloaded at install time.
 
 ### LLM configuration
 
-Stage 1 (extraction) and the semantic parts of Stage 3 need an LLM. Both the OpenAI and the
+Free-form extraction and semantic comparison use an LLM. Both the OpenAI and the
 Anthropic wire protocols are supported:
 
 ```bash
@@ -143,7 +143,7 @@ paperaudit reverse --claims claims.frozen.json --repo ./code
 paperaudit verify-freeze --claims claims.frozen.json
 
 # self-evaluation on the bundled benchmark
-paperaudit bench --subset all --report bench-report.html
+paperaudit bench --offline --subset all --report bench-report.html
 
 # human-readable summary draft for a reviewer
 paperaudit review --paper paper.pdf --repo ./code
@@ -165,11 +165,11 @@ paperaudit review --paper paper.pdf --repo ./code
 ### As a GitHub Action
 
 ```yaml
-- uses: paperaudit/action@v0.1
+- uses: Jiboyu78/Paperaudit@main
   with:
     paper: paper/main.pdf
     repo: .
-    output: audit-report/
+    output: audit-report.html
 ```
 
 See [action.yml](action.yml). The composite action runs the audit and publishes the HTML
@@ -198,31 +198,22 @@ The project ships its own evaluation set and grades itself against it
 `paperaudit.bench.generate`, so anyone can reproduce the fixture exactly):
 
 ```bash
-paperaudit bench --subset all --report bench-report.html
+paperaudit bench --offline --subset all --report bench-report.html
 ```
 
-Latest run (single synthetic case, live LLM):
+Offline run on the single synthetic case (five rule extractions, four annotated claims)
 
 | Metric | Result | Target |
 |---|---|---|
-| claim extraction F1 | 1.0 | ≥ 0.85 |
-| claim extraction precision | 1.0 | — |
+| claim extraction F1 | 0.8889 | ≥ 0.85 |
+| claim extraction precision | 0.8 | — |
 | claim extraction recall | 1.0 | — |
 | status accuracy | 1.0 | ≥ 0.85 |
 | numeric recall | 1.0 | ≥ 0.70 |
-| false-positive rate | 0.0 | ≤ 0.15 |
+| false-positive rate | no negative controls | ≤ 0.15 |
 | evidence chain complete | yes | required |
 
-Two evaluation-design notes worth stating openly:
-
-- **Matching uses quotes, not paraphrases.** The annotated claim text and the model's extracted
-  text can describe the same paper sentence in different words; the verbatim quote is what both
-  share, so quote-vs-quote similarity is the primary matching signal.
-- **Precision punishes hallucination, not thoroughness.** Annotations are a sample, not a
-  census: extracting additional *real* claims is a success. What precision counts as errors are
-  extractions whose quote cannot be located in the paper — re-checked by an independent
-  re-parse of the PDF inside the evaluator, so a bug in the pipeline's own quote gate cannot
-  hide itself.
+The evaluator matches claims by quote similarity. All four annotations were matched. An extra weight decay setting has a valid quote but no corresponding annotation, so precision is 4/5. The separate quote support rate is 5/5. No negative controls are included in this case. The regression tests separately change the batch size and learning rate to check for conflicts.
 
 A single synthetic case is a smoke benchmark, not a scientific result; the format
 (`case.json` + `paper.pdf` + `repo/`) is the point — more cases can be added by dropping

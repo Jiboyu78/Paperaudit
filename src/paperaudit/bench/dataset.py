@@ -29,7 +29,9 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_DATASET_DIR = Path(__file__).resolve().parents[3] / "bench" / "cases"
+DEFAULT_DATASET_DIR = Path(__file__).resolve().parent / "cases"
+if not DEFAULT_DATASET_DIR.is_dir():
+    DEFAULT_DATASET_DIR = Path(__file__).resolve().parents[3] / "bench" / "cases"
 
 
 @dataclass(slots=True)

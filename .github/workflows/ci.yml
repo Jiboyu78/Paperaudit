@@ -85,5 +85,5 @@ jobs:
 
       - name: Run the benchmark suite
         run: |
-          paperaudit bench --subset all --report bench-report.html
+          paperaudit bench --offline --subset all --report bench-report.html
           echo "Benchmark report written to bench-report.html" >> "$GITHUB_STEP_SUMMARY"
