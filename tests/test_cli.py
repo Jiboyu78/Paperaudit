@@ -262,14 +262,15 @@ def test_audit_offline_degrades_explicitly(
             "--offline",
         ],
     )
-    assert result.exit_code == 0, result.output
-    # With no LLM the audit must still produce a report — it reports what it
-    # could not establish instead of inventing statuses.
+    # The fixture has no evaluation script, seeds or data. With a real claim
+    # the health checks now yield the documented non-reproducible exit.
+    assert result.exit_code == 2, result.output
     report = json.loads((tmp_path / "out" / "audit-report.json").read_text(encoding="utf-8"))
-    assert report["grade"] is not None
+    assert report["grade"] == "not_reproducible"
+    assert report["claims"][0]["status"] == "verified"
 
 
-def test_extract_offline_exits_nonzero_without_claims(
+def test_extract_offline_retains_literal_settings(
     runner: CliRunner, paper_pdf: Path, tmp_path: Path
 ) -> None:
     result = runner.invoke(
@@ -283,8 +284,11 @@ def test_extract_offline_exits_nonzero_without_claims(
             "--offline",
         ],
     )
-    assert result.exit_code == 1
-    assert "no llm endpoint" in result.output.lower()
+    assert result.exit_code == 0
+    assert (
+        json.loads((tmp_path / "claims.json").read_text())["claims"][0]["text"]
+        == "batch size of 32"
+    )
 
 
 def test_audit_warns_when_no_llm_is_configured(

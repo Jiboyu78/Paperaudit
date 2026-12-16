@@ -2,7 +2,7 @@
 
 **Audit the alignment between a paper's claims and the code that implements them.**
 
-PaperAudit reads a paper (PDF), extracts a *frozen, signed* set of falsifiable claims, then checks
+PaperAudit reads a paper (PDF), extracts a *frozen, checksummed* set of falsifiable claims, then checks
 each claim against the official code repository — deterministically where possible, with an LLM
 only where semantics are needed — and reports, with an evidence chain for every verdict, exactly
 where the paper and the code disagree.
@@ -14,7 +14,7 @@ decided from the public materials** — the judgement stays with the reader.
 paperaudit audit --paper paper.pdf --repo ./official-code --out report/
 ```
 
-> **Status:** v0.1.0 (alpha). Method: [docs/methodology.md](docs/methodology.md) ·
+> **Status:** v0.2.0. Method: [docs/methodology.md](docs/methodology.md) ·
 > Capability boundaries: [docs/limits.md](docs/limits.md)
 
 ---
@@ -30,34 +30,20 @@ value that drifted.
 Reading the diff by hand is a slog: the reviewer has to hold the claims in mind while wading
 the repo. PaperAudit automates the slog, not the judgement.
 
-## What an audit looks like
+## Run a complete offline example
 
-Running the included synthetic case (`paperaudit audit --paper
-bench/cases/synthetic-basic/paper.pdf --repo bench/cases/synthetic-basic/repo`) produces an
-interactive HTML report plus JSON/Markdown. The paper says:
+```bash
+pip install .
+case_dir=bench/cases/synthetic-basic
+paperaudit audit --offline --paper "$case_dir/paper.pdf" --repo "$case_dir/repo" --claims-out audit-out/frozen.json --out audit-out
+paperaudit verify-freeze --claims audit-out/frozen.json --paper "$case_dir/paper.pdf"
+```
 
-> *"The training objective combines a cross-entropy term with an L2 penalty weighted by 0.5.
-> We train all models with a batch size of 32 and a learning rate of 3e-4. Images are resized
-> to 224×224. The final model reaches 95.3% top-1 accuracy."*
+The included synthetic example finds five literal claims. The batch size, learning rate and weight decay resolve to lines 1–3 of `configs/train.yaml`. The resize call resolves to `src/data.py` and the reported 95.3% top-1 accuracy matches 95.318 in `results/main.csv`. Open `audit-out/audit-report.html` offline to inspect the evidence.
 
-The audit's verdicts (from a real run):
+Try changing the batch size to 64 in a copy of the example. An unrelated 32 in another field cannot resolve the discrepancy. Multiple competing configurations yield partial evidence. Static matches do not establish which run produced a result or whether a transform was called. The offline extractor covers explicit English settings, literal resize dimensions and top-1 percentages. It skips free-form algorithm descriptions. A report with no extracted claims is inconclusive.
 
-| Claim | Status | Evidence (excerpt) |
-|---|---|---|
-| batch size 32 | **verified** | `configs/train.yaml:1` → `batch_size: 32` |
-| learning rate 3e-4 | **verified** | `configs/train.yaml:2` → `learning_rate: 0.0003` |
-| resize 224×224 | **verified** | `src/data.py:15` → `transforms.Resize((224, 224))` |
-| 95.3% top-1 | **verified** | `results/main.csv` → `ours, 95.318` (tolerance ±0.05) |
-| cross-entropy + 0.5·L2 loss | **not_found** | absence recorded: no loss implementation in the repo |
-| evaluated on validation split | **partial** | split located, aggregation method not found |
-
-**Grade: `conditionally_reproducible`** — most claims verified; the loss function the paper
-describes is absent from the code, and that absence is the report's headline finding, stated as
-a fact with an evidence trail, not as an accusation.
-
-Every claim in the HTML report expands into its full evidence chain — file, line, snippet, the
-reasoning, the LLM call record (prompt hash, model, tokens), and the numeric tolerance rule
-that was applied.
+New claim files bind the PDF digest, title, extractor and pre-comparison claims to one SHA-256 checksum. Keep a trusted copy. This is an integrity check with no signer authentication. Legacy schema 1.0 covers the claim list alone.
 
 ## The four-stage pipeline
 
@@ -129,9 +115,7 @@ export PAPERAUDIT_LLM_MODEL="gpt-5"
 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY` are honoured as fallbacks,
 so an existing Claude CLI/SDK setup works with no extra configuration.
 
-**Without an LLM the tool still runs** (`--offline` or simply unconfigured): extraction reports
-`degraded`, comparison marks claims `unverifiable` instead of guessing, and the deterministic
-stages (repo map, numeric tracing, reachability, health checks, report) work exactly the same.
+**Offline mode** requires a local checkout and disables the model even when credentials are present. With no configured endpoint, extraction also defaults to the local rules.
 
 ### Tree-sitter grammars (optional)
 

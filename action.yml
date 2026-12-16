@@ -51,7 +51,7 @@ runs:
   steps:
     - name: Install PaperAudit
       shell: bash
-      run: python -m pip install --upgrade pip && pip install paperaudit
+      run: python -m pip install --upgrade pip && pip install "$GITHUB_ACTION_PATH"
 
     - name: Resolve the paper
       id: paper
@@ -90,8 +90,13 @@ runs:
         if [ -n "$MODEL" ]; then export PAPERAUDIT_LLM_MODEL="$MODEL"; fi
         if [ -n "$LLM_BASE_URL" ]; then export PAPERAUDIT_LLM_BASE_URL="$LLM_BASE_URL"; fi
         if [ -n "$LLM_API_KEY" ]; then export PAPERAUDIT_LLM_API_KEY="$LLM_API_KEY"; fi
-        paperaudit audit "${args[@]}" --out "$(dirname "$OUTPUT")" || exit_code=$?
-        exit ${exit_code:-0}
+        directory="$(dirname "$OUTPUT")"
+        code=0
+        paperaudit audit "${args[@]}" --format html --format json --out "$directory" || code=$?
+        if [[ $code != 0 && $code != 2 ]]; then exit "$code"; fi
+        if [[ "$OUTPUT" != "$directory/audit-report.html" && ! "$OUTPUT" -ef "$directory/audit-report.html" ]]; then
+          cp "$directory/audit-report.html" "$OUTPUT"
+        fi
 
     - name: Upload the report
       if: always()
@@ -116,25 +121,16 @@ runs:
           echo "No report produced at '$OUTPUT'." >&2
           exit 1
         fi
-        grade=$(python - "$OUTPUT" <<'PY'
-        import re, sys
-        html = open(sys.argv[1], encoding="utf-8").read()
-        match = re.search(r'data-grade="([a-z_]+)"', html)
-        print(match.group(1) if match else "")
-        PY
-        )
-        echo "Audit grade: $grade"
-        case "$FAIL_ON" in
-          contradicted)
-            if grep -q 'data-status="contradicted"' "$OUTPUT"; then
-              echo "::error::At least one claim was contradicted by the code." >&2
-              exit 1
-            fi
-            ;;
-          not_reproducible)
-            if [ "$grade" = "not_reproducible" ]; then
-              echo "::error::The audit graded the public materials as not reproducible." >&2
-              exit 1
-            fi
-            ;;
-        esac
+        python - "$(dirname "$OUTPUT")/audit-report.json" "$FAIL_ON" <<'PYCODE'
+        import json, sys
+        report = json.load(open(sys.argv[1], encoding="utf-8"))
+        policy = sys.argv[2]
+        if policy not in ("contradicted", "not_reproducible"):
+            sys.exit("Unknown failure policy")
+        if not report["claims"]:
+            sys.exit("No claims extracted")
+        if policy == "contradicted" and any(c["status"] == policy for c in report["claims"]):
+            sys.exit("Contradicted claim")
+        if policy == "not_reproducible" and report["grade"] == policy:
+            sys.exit("Not reproducible")
+        PYCODE

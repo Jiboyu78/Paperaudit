@@ -333,12 +333,11 @@ def run_benchmark(
         "cases_total": len(result.cases),
         "cases_run": len(ran_cases),
         "cases_failed": len(result.cases) - len(ran_cases),
-        "claim_extraction_f1": round(
-            _f1_hallucination(total_matched, total_unsupported, total_annotated), 4
-        ),
-        "claim_extraction_precision": round(
-            (total_extracted - total_unsupported) / total_extracted, 4
-        )
+        "claim_extraction_f1": round(_f1(total_matched, total_extracted, total_annotated), 4),
+        "claim_extraction_precision": round(total_matched / total_extracted, 4)
+        if total_extracted
+        else 0.0,
+        "quote_support_rate": round((total_extracted - total_unsupported) / total_extracted, 4)
         if total_extracted
         else 0.0,
         "claim_extraction_recall": round(total_matched / total_annotated, 4)

@@ -194,7 +194,18 @@ class FrozenClaims(BaseModel):
 
     def canonical_payload(self) -> str:
         """Canonical JSON of the claim list — the thing that gets signed."""
-        return canonical_json([c.model_dump(mode="json") for c in self.claims])
+        claims = [c.model_dump(mode="json") for c in self.claims]
+        if self.schema_version == "1.0":
+            return canonical_json(claims)
+        return canonical_json(
+            {
+                "schema": self.schema_version,
+                "paper_sha256": self.paper_sha256,
+                "paper_title": self.paper_title,
+                "extractor": self.extractor_version,
+                "claims": claims,
+            }
+        )
 
     def compute_signature(self) -> str:
         return hashlib.sha256(self.canonical_payload().encode("utf-8")).hexdigest()

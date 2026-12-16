@@ -51,7 +51,7 @@ questions must be answered by code, not by a model.
 ## Development setup
 
 ```bash
-git clone https://github.com/paperaudit/paperaudit
+git clone https://github.com/Jiboyu78/Paperaudit
 cd paperaudit
 
 python -m venv .venv && source .venv/bin/activate

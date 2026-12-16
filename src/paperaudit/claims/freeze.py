@@ -39,6 +39,7 @@ def freeze_claims(
 ) -> FrozenClaims:
     """Build a signed, immutable claim set."""
     frozen = FrozenClaims(
+        schema_version="1.1",
         paper_sha256=paper_sha256,
         paper_title=paper_title,
         extractor_version=extractor_version,

@@ -86,9 +86,7 @@ def write_paper_pdf(path: Path) -> Path:
     # A real paper leads with its title on its first page; the audit report
     # displays that title, so the fixture must provide one.
     first_page = doc.new_page()
-    first_page.insert_text(
-        (72, 64), SYNTHETIC_PAPER_TITLE, fontsize=15, fontname="hebo"
-    )
+    first_page.insert_text((72, 64), SYNTHETIC_PAPER_TITLE, fontsize=15, fontname="hebo")
     first_page.insert_text(
         (72, 84), "A. Author, B. Author — Example Institute", fontsize=9, fontname="helv"
     )

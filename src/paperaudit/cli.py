@@ -149,6 +149,10 @@ def audit(
     """Run the full audit of a paper against its repository."""
     config = load_config()
     config.offline = offline
+    if offline:
+        config.llm.api_key = ""
+    if offline and not Path(repo_source).is_dir():
+        raise click.UsageError("Offline mode requires a local repository directory")
     if max_candidates is not None:
         config.max_candidates_per_claim = max_candidates
 
@@ -156,8 +160,8 @@ def audit(
         error_console.print(
             "[yellow]No LLM endpoint is configured.[/] Set PAPERAUDIT_LLM_BASE_URL and "
             "PAPERAUDIT_LLM_API_KEY (or ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN).\n"
-            "Semantic matching needs an LLM; without one, claims are reported as "
-            "'unverifiable' rather than being guessed."
+            "Local extraction covers explicit settings and selected results. "
+            "Semantic matching is disabled."
         )
 
     with _client(config) as client:
@@ -171,6 +175,8 @@ def audit(
             formats=formats,
         )
 
+    if not report.claims:
+        error_console.print("[yellow]No supported claims extracted. This audit is inconclusive.[/]")
     _print_claim_table(report)
     console.print()
     console.print(f"[bold]Grade:[/] {report.grade.value} — {report.grade_reason}")
@@ -197,6 +203,8 @@ def extract(paper_path: str, claims_out: str, offline: bool) -> None:
     """Extract and freeze the claims of a paper (never touches the repository)."""
     config = load_config()
     config.offline = offline
+    if offline:
+        config.llm.api_key = ""
 
     with _client(config) as client:
         result = run_stage1(paper_path, client, config, claims_out=claims_out)
@@ -238,6 +246,8 @@ def compare(
 
     config = load_config()
     config.offline = offline
+    if offline:
+        config.llm.api_key = ""
 
     try:
         frozen = load_frozen(claims_path)
@@ -245,6 +255,8 @@ def compare(
         error_console.print(f"[red]{exc}[/]")
         sys.exit(1)
 
+    if offline and not Path(repo_source).is_dir():
+        raise click.UsageError("Offline mode requires a local repository directory")
     with _client(config) as client:
         stage2 = run_stage2(repo_source, config)
         if stage2.degraded and not stage2.repo_map.files:
@@ -367,11 +379,21 @@ def reverse(claims_path: str, repo_source: str) -> None:
 @click.option(
     "--claims", "claims_path", required=True, type=click.Path(exists=True, dir_okay=False)
 )
-def verify_freeze(claims_path: str) -> None:
+@click.option(
+    "--paper",
+    type=click.Path(exists=True, dir_okay=False),
+    help="Also verify the original PDF digest.",
+)
+def verify_freeze(claims_path: str, paper: str | None) -> None:
     """Verify a frozen claim set's signature."""
     from paperaudit.claims.freeze import verify_frozen_file
 
     ok, message = verify_frozen_file(claims_path)
+    if ok and paper:
+        from paperaudit.claims.freeze import file_sha256, load_frozen
+
+        if load_frozen(claims_path).paper_sha256 != file_sha256(paper):
+            raise click.ClickException("PDF digest mismatch")
     if ok:
         console.print(f"[green]OK[/] {message}")
     else:

@@ -441,6 +441,9 @@ def test_audit_without_an_llm_degrades_explicitly(
     assert report.meta.llm_available is False
     if report.claims:
         for claim in report.claims:
+            if "rule" in claim.locator:
+                assert claim.evidence and claim.status is not None
+                continue
             assert claim.status in {
                 MatchStatus.UNVERIFIABLE,
                 MatchStatus.NOT_FOUND,

@@ -74,5 +74,5 @@ report.
 - A benchmark harness with claim-extraction F1, status accuracy, numeric
   recall, false-positive rate, and evidence-chain completeness.
 
-[Unreleased]: https://github.com/paperaudit/paperaudit/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/paperaudit/paperaudit/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Jiboyu78/Paperaudit/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Jiboyu78/Paperaudit/releases/tag/v0.1.0

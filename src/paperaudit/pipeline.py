@@ -31,11 +31,12 @@ from paperaudit.checks.seeds import check_seeds
 from paperaudit.claims.extract import extract_claims
 from paperaudit.claims.filter import filter_candidates
 from paperaudit.claims.freeze import file_sha256, freeze_claims, save_frozen
+from paperaudit.claims.local import check_local, extract_local
 from paperaudit.compare.coverage import compute_coverage
 from paperaudit.compare.forward import compare_all
 from paperaudit.compare.numeric import match_numeric, trace_claim_numbers
 from paperaudit.compare.reverse import reverse_scan
-from paperaudit.config import AuditConfig
+from paperaudit.config import AuditConfig, LLMConfig
 from paperaudit.llm.client import LLMClient
 from paperaudit.models import (
     AuditReport,
@@ -61,7 +62,7 @@ from paperaudit.report.markdown import render_markdown
 
 logger = logging.getLogger(__name__)
 
-EXTRACTOR_VERSION = "0.1.0"
+EXTRACTOR_VERSION = "0.2.0"
 
 
 @dataclass(slots=True)
@@ -69,6 +70,7 @@ class Stage1Result:
     """Output of the isolated paper stage."""
 
     claims: list[Claim] = field(default_factory=list)
+    signature: str = ""
     frozen_path: Path | None = None
     paper_sha256: str = ""
     paper_title: str = ""
@@ -103,30 +105,35 @@ def run_stage1(
     result.paper_sha256 = paper.sha256
     result.paper_title = paper.title
 
-    extraction = extract_claims(paper, client)
-    if extraction.degraded:
+    if config.offline or not client.available():
+        claims = extract_local(paper, config.max_claim_count)
         result.degraded = True
-        result.message = extraction.error
-        logger.warning("stage 1 degraded: %s", extraction.error)
-        if not extraction.candidates:
-            return result
+        result.message = "Local extraction only. Limited to explicit settings, resize calls and top-1 results. No semantic review."
+    else:
+        extraction = extract_claims(paper, client)
+        if extraction.degraded:
+            result.degraded = True
+            result.message = extraction.error
+            logger.warning("stage 1 degraded: %s", extraction.error)
+            if not extraction.candidates:
+                return result
 
-    claims, stats = filter_candidates(
-        extraction.candidates,
-        paper,
-        min_claims=config.min_claim_count,
-        max_claims=config.max_claim_count,
-        dedupe_threshold=config.dedupe_threshold,
-    )
-    logger.info(
-        "stage 1: %d candidates -> %d claims (quotes rejected: %d, motivational: %d, "
-        "duplicates: %d)",
-        stats.input_count,
-        stats.kept,
-        stats.dropped_unverifiable_quote,
-        stats.dropped_motivational,
-        stats.dropped_duplicate,
-    )
+        claims, stats = filter_candidates(
+            extraction.candidates,
+            paper,
+            min_claims=config.min_claim_count,
+            max_claims=config.max_claim_count,
+            dedupe_threshold=config.dedupe_threshold,
+        )
+        logger.info(
+            "stage 1: %d candidates -> %d claims (quotes rejected: %d, motivational: %d, "
+            "duplicates: %d)",
+            stats.input_count,
+            stats.kept,
+            stats.dropped_unverifiable_quote,
+            stats.dropped_motivational,
+            stats.dropped_duplicate,
+        )
 
     frozen = freeze_claims(
         claims,
@@ -140,7 +147,8 @@ def run_stage1(
     else:
         result.frozen_path = None
 
-    result.claims = list(frozen.claims)
+    result.signature = frozen.signature
+    result.claims = [c.model_copy(deep=True) for c in frozen.claims]
     return result
 
 
@@ -158,6 +166,8 @@ def run_stage2(
     if Path(repo_source).is_dir():
         repo_root = str(Path(repo_source).resolve())
     else:
+        if config.offline:
+            raise ValueError("Offline mode requires a local repository directory")
         target = Path(workdir) / "repo" if workdir else Path("./paperaudit-repo").resolve()
         clone = clone_repo(repo_source, target)
         if not clone.ok:
@@ -217,9 +227,14 @@ def run_stage3(
     Returns ``(claims, undocumented, numeric_matches)``.
     """
     repo_map = stage2.repo_map
+    if config.offline:
+        client = LLMClient(LLMConfig(api_key="", base_url=""))
+    local = [c for c in claims if "rule" in c.locator]
+    for c in local:
+        check_local(c, Path(stage2.repo_root).resolve(), repo_map, stage2.numeric_candidates)
 
     forward_results = compare_all(
-        claims,
+        [c for c in claims if c not in local],
         repo_map,
         stage2.index or SymbolIndex.from_symbols([]),
         stage2.text_index or build_text_index(stage2.repo_root, {}),
@@ -231,6 +246,8 @@ def run_stage3(
 
     by_id = {result.claim_id: result for result in forward_results}
     for claim in claims:
+        if claim in local:
+            continue
         outcome = by_id.get(claim.id)
         if outcome is None:
             claim.status = MatchStatus.UNVERIFIABLE
@@ -246,6 +263,20 @@ def run_stage3(
 
     numeric_matches: list[NumericMatch] = []
     for claim in claims:
+        if claim in local:
+            if claim.locator["rule"] == "top1":
+                numeric_matches.append(
+                    match_numeric(
+                        str(claim.locator["value"]),
+                        [
+                            n
+                            for n in stage2.numeric_candidates
+                            if n.context.partition("=")[0].lower() in claim.search_keys
+                            and n.origin == "result_file"
+                        ],
+                    )
+                )
+            continue
         if claim.kind.value not in {"experiment", "parameter"}:
             continue
         numeric_matches.extend(
@@ -316,7 +347,7 @@ def run_audit(
         repo_commit=stage2.repo_map.commit,
         extractor_version=EXTRACTOR_VERSION,
         llm_calls=list(client.calls),
-        llm_available=client.available(),
+        llm_available=not config.offline and client.available(),
     )
     if stage1.degraded:
         meta.notes.append(stage1.message)
@@ -329,7 +360,7 @@ def run_audit(
 
     meta.llm_calls = list(client.calls)
     report = run_stage4(claims, undocumented, numeric_matches, stage2, meta)
-    report.meta.claims_signature = _signature_of(stage1)
+    report.meta.claims_signature = stage1.signature
     report.meta.finished_at = datetime.now(UTC).isoformat()
     report.meta.duration_seconds = round(time.monotonic() - started, 2)
 
@@ -337,13 +368,6 @@ def run_audit(
         write_outputs(report, out_dir, formats=formats)
 
     return report
-
-
-def _signature_of(stage1: Stage1Result) -> str:
-    from paperaudit.models import FrozenClaims
-
-    frozen = FrozenClaims(paper_sha256=stage1.paper_sha256, claims=stage1.claims)
-    return frozen.compute_signature()
 
 
 def write_outputs(

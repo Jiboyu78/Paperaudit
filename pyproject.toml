@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "paperaudit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Audit the alignment between a paper's claims and the code that implements it."
 readme = "README.md"
 license = { text = "MIT" }
@@ -44,8 +44,8 @@ bench = ["numpy>=1.26", "scikit-learn>=1.4"]
 paperaudit = "paperaudit.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/paperaudit/paperaudit"
-Repository = "https://github.com/paperaudit/paperaudit"
+Homepage = "https://github.com/Jiboyu78/Paperaudit"
+Repository = "https://github.com/Jiboyu78/Paperaudit"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/paperaudit"]

@@ -10,7 +10,7 @@ See :mod:`paperaudit.pipeline` for the four-stage flow and
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from paperaudit.config import AuditConfig, LLMConfig, load_config
 from paperaudit.llm.client import LLMClient, LLMError, LLMUnavailable
