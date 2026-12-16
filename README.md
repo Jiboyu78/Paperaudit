@@ -117,19 +117,9 @@ so an existing Claude CLI/SDK setup works with no extra configuration.
 
 **Offline mode** requires a local checkout and disables the model even when credentials are present. With no configured endpoint, extraction also defaults to the local rules.
 
-### Tree-sitter grammars (optional)
+### Tree-sitter grammars
 
-Multi-language symbol extraction prefers tree-sitter. Grammar bundles are downloaded on first
-use by the `tree-sitter-language-pack` dependency; **PaperAudit itself never triggers that
-download** — it uses a grammar only if it is already in the local cache and otherwise falls
-back to the Python `ast` (for Python files) or a conservative regex scan, recording a note in
-the repo map. To pre-fetch the grammars for full multi-language accuracy, run once in a shell:
-
-```bash
-python -c "from tree_sitter_language_pack import get_parser; get_parser('python')"
-```
-
-Set `PAPERAUDIT_ALLOW_GRAMMAR_DOWNLOAD=1` to let PaperAudit fetch a missing grammar itself.
+The installer includes grammar wheels for Python, JavaScript, TypeScript/TSX, Java, Go, C and C++. Parsing uses only local modules. If a grammar cannot load, Python falls back to the standard library AST and other languages to a limited pattern scan.
 
 ## Usage
 
@@ -171,7 +161,6 @@ paperaudit review --paper paper.pdf --repo ./code
 | `PAPERAUDIT_LLM_PROVIDER` | `openai` or `anthropic` wire protocol | auto |
 | `PAPERAUDIT_LLM_TIMEOUT` | per-request timeout (seconds) | `120` |
 | `PAPERAUDIT_LLM_MAX_RETRIES` | retries with backoff | `3` |
-| `PAPERAUDIT_ALLOW_GRAMMAR_DOWNLOAD` | allow grammar fetch at runtime | off |
 
 ### As a GitHub Action
 

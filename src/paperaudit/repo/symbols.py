@@ -20,8 +20,9 @@ mentioned in ``config.yaml`` and nowhere else.
 from __future__ import annotations
 
 import ast
+import importlib
+import importlib.util
 import io
-import os
 import re
 import tokenize
 from dataclasses import dataclass
@@ -191,52 +192,27 @@ _PARSER_CACHE: dict[str, Any] = {}
 _UNAVAILABLE: set[str] = set()
 
 
-def _allow_download() -> bool:
-    """Return ``True`` when downloading a missing grammar is permitted."""
-    return os.environ.get("PAPERAUDIT_ALLOW_GRAMMAR_DOWNLOAD", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+def _module(language: str) -> str:
+    return "tree_sitter_" + ("typescript" if language == "tsx" else language)
 
 
 def _grammar_available(language: str) -> bool:
-    """Return ``True`` when *language* can be loaded without network access."""
-    try:
-        from tree_sitter_language_pack import downloaded_languages
-    except Exception:  # pragma: no cover - the package is a hard dependency
-        return False
-    try:
-        available = set(downloaded_languages())
-    except Exception:  # pragma: no cover - defensive
-        return False
-    return language in available
+    return language in _LANG_SPECS and importlib.util.find_spec(_module(language)) is not None
 
 
 def _get_parser(language: str) -> Any | None:
-    """Return a tree-sitter parser for *language*, or ``None``.
-
-    The grammar is only loaded when it is already present in the local cache,
-    which keeps this module strictly offline.  Setting
-    ``PAPERAUDIT_ALLOW_GRAMMAR_DOWNLOAD=1`` opts into fetching a missing
-    grammar once.
-    """
+    """Only load grammars installed alongside PaperAudit. No runtime downloads."""
     if language in _PARSER_CACHE:
         return _PARSER_CACHE[language]
-    if language in _UNAVAILABLE:
-        return None
-    if not _grammar_available(language) and not _allow_download():
-        _UNAVAILABLE.add(language)
+    if language in _UNAVAILABLE or not _grammar_available(language):
         return None
     try:
-        from tree_sitter_language_pack import get_parser
-    except Exception:  # pragma: no cover - defensive
-        _UNAVAILABLE.add(language)
-        return None
-    try:
-        parser = get_parser(language)
-    except Exception:
+        from tree_sitter import Language, Parser
+
+        module = importlib.import_module(_module(language))
+        entry = "language_" + language if language in {"typescript", "tsx"} else "language"
+        parser = Parser(Language(getattr(module, entry)()))
+    except (ImportError, AttributeError, ValueError, TypeError, OSError):
         _UNAVAILABLE.add(language)
         return None
     _PARSER_CACHE[language] = parser
@@ -823,7 +799,7 @@ def extract_symbols(
         except OSError as exc:
             problems.append(f"could not read {rel}: {exc}")
             continue
-        if not _grammar_available(language) and not _allow_download():
+        if not _grammar_available(language):
             degraded.add(language)
         found = extract_symbols_from_source(source, language, rel)
         if not found:
